@@ -1,0 +1,3 @@
+# term	type	action	lang	match	score	note
+# Beispielzeilen (Kommentar entfernen, Tab als Trenner):
+# Beispiel AG	ORGANIZATION	auto_mask	de	word		Quelle: ...

@@ -1,0 +1,18 @@
+# Katalog der Listen in diesem Repo. Format: siehe README.md, Abschnitt "index.yaml".
+# Jeder Eintrag zeigt auf die zuletzt freigegebene Fassung (tag) und pinnt sie
+# mit den Digests der beiden Dateien. Ältere Fassungen bleiben über ihren Tag holbar.
+schema: 1
+lists:
+  - name: kaiguard-surnames
+    description: Generierter Nachnamen-Gazetteer (Wikidata/Census)
+    version: 1.0.0
+    tag: v1.0.0
+    path: lists/kaiguard-surnames.ktl
+    source: https://raw.githubusercontent.com/kaiguard/lists/v1.0.0/lists/kaiguard-surnames.ktl
+    digest: sha256:e13bb213019a42213527383f10c80c3a7c466fa9c07a0303527eac0c3c3a826f
+    manifest_digest: sha256:77618718703d2cf874f31386b7266be2ab6e4a66292d19909f859e0515964aa0
+    terms: 594696
+    lang: [de, en]
+    license: CC0-1.0
+    origin: synthetic
+    kind: weak-evidence

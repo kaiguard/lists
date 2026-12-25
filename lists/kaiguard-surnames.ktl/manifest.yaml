@@ -1,0 +1,7 @@
+name: kaiguard-surnames
+version: 1.0.0
+lang: [de, en]
+license: CC0-1.0
+origin: synthetic
+kind: weak-evidence
+description: Generierter Nachnamen-Gazetteer (Wikidata/Census)

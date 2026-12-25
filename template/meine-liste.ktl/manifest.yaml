@@ -1,0 +1,8 @@
+# Vorlage: Ordner nach lists/<name>.ktl kopieren und alle Felder ausfüllen.
+name: meine-liste            # = Ordnername ohne .ktl, nur a-z, 0-9 und -
+version: 0.1.0               # SemVer, bei jeder Änderung erhöhen
+lang: [de]                   # de, en oder [de, en]: Default für Zeilen ohne lang
+license: CC0-1.0             # CC0-1.0 oder PDDL-1.0
+origin: synthetic            # öffentlich nur synthetic (siehe CONTRIBUTING.md)
+kind: curated                # weak-evidence | curated | fp-suppression
+description: Was die Liste enthält und woher die Begriffe stammen
