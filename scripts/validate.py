@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """Prüft jede .ktl im Repo und den Katalog index.yaml.
 
+Das Repo verteilt die offiziellen Listen von KaiGuard. Wer eine eigene Liste
+baut, prüft sie mit demselben Skript (siehe README, "Eigene Listen bauen").
+
 Strenger als der Loader in KaiGuard: der Loader kippt Unbekanntes in die
 Schutzrichtung (unbekanntes action -> auto_mask, regex -> word), hier ist
 Unbekanntes ein Fehler. Eine Liste, die erst beim Nutzer umgedeutet wird,
 soll gar nicht erst in den Katalog.
 
-Aufruf: python scripts/validate.py   (Exit 1 bei jedem Fehler)
+Aufruf: python scripts/validate.py               ganzes Repo
+       python scripts/validate.py <ordner.ktl>   eine eigene Liste
+(Exit 1 bei jedem Fehler). Eine eigene Liste wird nur auf das Format
+geprüft; Lizenz und Herkunft verantwortet, wer sie baut.
 Abhängigkeit: PyYAML.
 """
 
@@ -14,6 +20,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import re
 import sys
 import unicodedata
 from pathlib import Path
@@ -36,10 +43,21 @@ ACTIONS = {"auto_mask", "block", "warn", "allow"}
 LANGS = {"de", "en"}
 MATCHES = {"word", "substring"}
 KINDS = {"weak-evidence", "curated", "fp-suppression"}
-# Nur Quellen ohne Bedingungen, die ein Nutzer beim Laden erfüllen müsste.
-LICENSES = {"CC0-1.0", "PDDL-1.0"}
-# own und public-record sind laut KaiGuard-Regel nicht öffentlich teilbar.
+# Gemeinfreie oder permissive Lizenzen (SPDX). Kein NC, kein Share-alike:
+# beides bindet Nutzer, die die Liste mit eigenen Listen mischen.
+LICENSES = {"CC0-1.0", "PDDL-1.0", "CC-BY-4.0", "CDLA-Permissive-2.0", "DL-DE-BY-2.0"}
+# own (eigene Kunden- und Projektnamen) und public-record (Register über reale
+# Personen oder Firmen) haben Personenbezug und gehören nicht in ein
+# öffentliches Repo (KaiGuard ADR E59).
 ORIGINS = {"synthetic"}
+# Namenszeilen: ein einzelner Vor-, Nach- oder Ortsname. Ziffern, @ und
+# Trenner deuten auf Kontaktdaten oder mehrere Namen in einer Zeile.
+NAME_KINDS = {"weak-evidence", "curated"}
+NAME_TYPES = {"PERSON", "LOCATION"}
+NAME_VERBOTEN = re.compile(r"[0-9@,;/|]")
+# Tag-Schema <name>-v<version>. Die erste Fassung kam vor dem Schema heraus und
+# behält ihren Tag, weil installierte Pins auf diese URL zeigen.
+LEGACY_TAGS = {("kaiguard-surnames", "1.0.0"): "v1.0.0"}
 INDEX_FIELDS = (
     "name", "description", "version", "tag", "path", "source", "digest",
     "manifest_digest", "terms", "lang", "license", "origin", "kind",
@@ -90,7 +108,23 @@ def check_manifest(dir_: Path, *, template: bool) -> dict:
     return m
 
 
-def check_terms(dir_: Path, *, template: bool) -> int:
+def is_name_row(row: dict, kind) -> bool:
+    if row["type"] in NAME_TYPES:
+        return True
+    return kind in NAME_KINDS and not row["type"] and not row["action"]
+
+
+def check_name(path: Path, lineno: int, row: dict) -> None:
+    term = row["term"]
+    if NAME_VERBOTEN.search(term):
+        fail(f"{path}:{lineno}: {term!r} ist kein einzelner Name (Ziffer, @ oder Trenner)")
+    # Ortsnamen dürfen Leerzeichen tragen ("Bad Homburg"), Personennamen
+    # nicht: "Vorname Nachname" wäre eine reale Person.
+    elif row["type"] != "LOCATION" and any(c.isspace() for c in term):
+        fail(f"{path}:{lineno}: {term!r} enthält Leerraum, eine Namenszeile trägt genau einen Namen")
+
+
+def check_terms(dir_: Path, *, template: bool, kind=None, namen: bool = True) -> int:
     path = dir_ / "terms.tsv"
     try:
         raw = path.read_bytes().decode("utf-8")
@@ -130,6 +164,8 @@ def check_terms(dir_: Path, *, template: bool) -> int:
             fail(f"{path}:{lineno}: match {row['match']!r}, zulässig: word, substring")
         if row["score"]:
             fail(f"{path}:{lineno}: score ist vorbehalten und bleibt leer")
+        if namen and is_name_row(row, kind):
+            check_name(path, lineno, row)
         key = (term, row["type"])
         if key in seen:
             fail(f"{path}:{lineno}: {term!r} doppelt")
@@ -139,15 +175,34 @@ def check_terms(dir_: Path, *, template: bool) -> int:
     return zahl
 
 
+def expected_tag(name: str, version: str) -> str:
+    return LEGACY_TAGS.get((name, version), f"{name}-v{version}")
+
+
+def report(ok: str) -> int:
+    for msg in fehler:
+        print(f"FEHLER {msg}")
+    if not fehler:
+        print(ok)
+    return 1 if fehler else 0
+
+
 def main() -> int:
+    eigene = [Path(a) for a in sys.argv[1:]]
+    if eigene:
+        for dir_ in eigene:
+            m = check_manifest(dir_, template=True)
+            # Eigene Listen dürfen volle Namen tragen (z.B. Kunden zum Blockieren).
+            check_terms(dir_, template=False, namen=False)
+        return report(f"ok: {len(eigene)} Liste(n)")
+
     for dir_ in sorted((ROOT / "template").glob("*.ktl")):
-        check_manifest(dir_, template=True)
-        check_terms(dir_, template=True)
+        check_terms(dir_, template=True, kind=check_manifest(dir_, template=True).get("kind"))
 
     listen = {}
     for dir_ in sorted((ROOT / "lists").glob("*.ktl")):
         m = check_manifest(dir_, template=False)
-        listen[dir_.relative_to(ROOT).as_posix()] = (dir_, m, check_terms(dir_, template=False))
+        listen[dir_.relative_to(ROOT).as_posix()] = (dir_, m, check_terms(dir_, template=False, kind=m.get("kind")))
     for stray in sorted((ROOT / "lists").iterdir()):
         if not (stray.is_dir() and stray.name.endswith(".ktl")):
             fail(f"{stray}: in lists/ liegen nur .ktl-Ordner")
@@ -191,18 +246,15 @@ def main() -> int:
         if langs(e.get("lang")) != langs(m.get("lang")):
             fail(f"{wo}: lang weicht vom Manifest ab")
         tag = str(e.get("tag") or "")
-        if not tag.startswith("v"):
-            fail(f"{wo}: tag {tag!r} ist kein Versions-Tag (vX.Y.Z)")
+        soll = expected_tag(str(e.get("name")), str(e.get("version")))
+        if tag != soll:
+            fail(f"{wo}: tag {tag!r}, erwartet {soll!r} (<name>-v<version>)")
         if e.get("source") != f"{RAW}/{tag}/{pfad}":
             fail(f"{wo}: source muss {RAW}/{tag}/{pfad} sein")
     for pfad in sorted(set(listen) - gesehen):
         fail(f"{pfad}: fehlt in index.yaml")
 
-    for msg in fehler:
-        print(f"FEHLER {msg}")
-    if not fehler:
-        print(f"ok: {len(listen)} Liste(n), index.yaml stimmt")
-    return 1 if fehler else 0
+    return report(f"ok: {len(listen)} Liste(n), index.yaml stimmt")
 
 
 if __name__ == "__main__":
